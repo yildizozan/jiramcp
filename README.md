@@ -36,6 +36,7 @@ as the service account.
 | `search_users` | Resolve a name/email to the reporter/assignee id (accountId on Cloud, username on Server/DC). |
 | `list_projects` | List the projects the caller may use (see [Project access](#project-access)). |
 | `list_issue_types` | List issue types valid for an allowed project. |
+| `list_request_types` | List the request types (customer portal forms) of a Jira Service Management project; the request type decides which team gets the request. |
 
 `create_jira_ticket` parameters: `summary` (required), `reporter` (user id, or
 email/name resolved to exactly one active user; optional when the server runs

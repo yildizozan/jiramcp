@@ -61,6 +61,10 @@ type fakeClient struct {
 
 	desks   map[string]*jira.ServiceDesk // project key -> desk; nil means no desks
 	deskErr error
+
+	requestTypes    []jira.RequestType
+	requestTypesErr error
+	gotDeskID       string
 }
 
 func (f *fakeClient) Myself(context.Context) (*jira.User, error) {
@@ -161,6 +165,10 @@ func (f *fakeClient) ServiceDeskFor(_ context.Context, projectKey string) (*jira
 		return nil, f.deskErr
 	}
 	return f.desks[projectKey], nil
+}
+func (f *fakeClient) RequestTypes(_ context.Context, serviceDeskID string) ([]jira.RequestType, error) {
+	f.gotDeskID = serviceDeskID
+	return f.requestTypes, f.requestTypesErr
 }
 func (f *fakeClient) BrowseURL(key string) string { return "https://jira.yildizozan.com/browse/" + key }
 

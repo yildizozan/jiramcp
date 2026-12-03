@@ -14,9 +14,16 @@ import (
 // /rest/servicedeskapi/servicedesk and records each request's start offset.
 func deskPages(t *testing.T, pages ...string) (*httptest.Server, *[]string) {
 	t.Helper()
+	return pagedServer(t, "/rest/servicedeskapi/servicedesk", pages...)
+}
+
+// pagedServer serves the given bodies as consecutive pages of path and
+// records each request's start offset.
+func pagedServer(t *testing.T, path string, pages ...string) (*httptest.Server, *[]string) {
+	t.Helper()
 	var starts []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/rest/servicedeskapi/servicedesk" {
+		if r.URL.Path != path {
 			t.Errorf("unexpected path %q", r.URL.Path)
 		}
 		if got := r.Header.Get("Authorization"); got == "" {
@@ -113,5 +120,37 @@ func TestServiceDeskFor_OtherErrorsSurface(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("err = %v, want a 401 APIError", err)
+	}
+}
+
+// Data Center leaves issueTypeId out of request types; Cloud sends it.
+func TestRequestTypes_CollectsAllPages(t *testing.T) {
+	srv, starts := pagedServer(t, "/rest/servicedeskapi/servicedesk/32/requesttype",
+		`{"size":1,"start":0,"limit":1,"isLastPage":false,"values":[
+			{"id":"914","name":"DNS Requests","description":"New and changed DNS records.","serviceDeskId":"32","groupIds":["225"]}]}`,
+		`{"size":1,"start":1,"limit":1,"isLastPage":true,"values":[
+			{"id":"920","name":"System Requests","description":"","issueTypeId":"10215","serviceDeskId":"32"}]}`)
+
+	types, err := dcClient(srv.URL).RequestTypes(context.Background(), "32")
+	if err != nil {
+		t.Fatalf("RequestTypes: %v", err)
+	}
+	if len(types) != 2 || types[0].ID != "914" || types[1].Name != "System Requests" {
+		t.Fatalf("types = %+v", types)
+	}
+	if types[0].IssueTypeID != "" || types[1].IssueTypeID != "10215" {
+		t.Fatalf("issueTypeId = %q, %q; want empty and 10215", types[0].IssueTypeID, types[1].IssueTypeID)
+	}
+	if got := strings.Join(*starts, ","); got != "0,1" {
+		t.Fatalf("start offsets = %s, want 0,1", got)
+	}
+}
+
+func TestRequestTypes_ErrorSurfaces(t *testing.T) {
+	var cap capture
+	srv := newServer(t, http.StatusNotFound, `{"errorMessage":"Service desk not found"}`, &cap)
+
+	if _, err := dcClient(srv.URL).RequestTypes(context.Background(), "999"); err == nil {
+		t.Fatal("want an error for an unknown desk")
 	}
 }

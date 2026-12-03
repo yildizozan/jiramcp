@@ -194,6 +194,16 @@ type ServiceDesk struct {
 	ProjectName string `json:"projectName"`
 }
 
+// RequestType is a Jira Service Management request type: one form on the
+// customer portal. IssueTypeID is empty where Jira does not report it (some
+// Data Center versions leave it out).
+type RequestType struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	IssueTypeID string `json:"issueTypeId,omitempty"`
+}
+
 // Client is the subset of Jira used by the server.
 type Client interface {
 	// Myself returns the authenticated account; used as a credential check.
@@ -235,6 +245,9 @@ type Client interface {
 	// project is not a service desk or Jira Service Management is not
 	// installed.
 	ServiceDeskFor(ctx context.Context, projectKey string) (*ServiceDesk, error)
+	// RequestTypes lists the request types of a service desk that the caller
+	// can see.
+	RequestTypes(ctx context.Context, serviceDeskID string) ([]RequestType, error)
 	// BrowseURL returns the human-facing URL for an issue key.
 	BrowseURL(key string) string
 }

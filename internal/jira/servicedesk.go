@@ -17,40 +17,65 @@ const serviceDeskAPI = "/rest/servicedeskapi"
 // serviceDeskPageSize is the page size asked of servicedeskapi list calls.
 const serviceDeskPageSize = 50
 
+// eachServiceDeskPage walks a paged servicedeskapi list, handing each page's
+// values to visit until visit returns true or the list ends. An empty page
+// also ends the walk, so a server that never sets isLastPage cannot loop
+// forever.
+func eachServiceDeskPage[T any](ctx context.Context, c *RESTClient, op, path string, visit func([]T) bool) error {
+	for start := 0; ; {
+		q := url.Values{}
+		q.Set("start", strconv.Itoa(start))
+		q.Set("limit", strconv.Itoa(serviceDeskPageSize))
+		data, err := c.do(ctx, op, http.MethodGet, serviceDeskAPI+path, q, nil)
+		if err != nil {
+			return err
+		}
+		var page struct {
+			Values     []T  `json:"values"`
+			IsLastPage bool `json:"isLastPage"`
+		}
+		if err := json.Unmarshal(data, &page); err != nil {
+			return fmt.Errorf("%s: decoding response: %w", op, err)
+		}
+		if visit(page.Values) || page.IsLastPage || len(page.Values) == 0 {
+			return nil
+		}
+		start += len(page.Values)
+	}
+}
+
 // ServiceDeskFor implements Client. It pages through the desks the caller can
 // see and matches the project key, so no desk or portal id is assumed. A 404
 // means Jira Service Management is not installed, which is the same answer as
 // "this project is not a service desk".
 func (c *RESTClient) ServiceDeskFor(ctx context.Context, projectKey string) (*ServiceDesk, error) {
-	for start := 0; ; {
-		q := url.Values{}
-		q.Set("start", strconv.Itoa(start))
-		q.Set("limit", strconv.Itoa(serviceDeskPageSize))
-		data, err := c.do(ctx, "list service desks", http.MethodGet, serviceDeskAPI+"/servicedesk", q, nil)
-		if err != nil {
-			var apiErr *APIError
-			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-				return nil, nil
-			}
-			return nil, err
-		}
-		var page struct {
-			Values     []ServiceDesk `json:"values"`
-			IsLastPage bool          `json:"isLastPage"`
-		}
-		if err := json.Unmarshal(data, &page); err != nil {
-			return nil, fmt.Errorf("decoding service desks: %w", err)
-		}
-		for i := range page.Values {
-			if page.Values[i].ProjectKey == projectKey {
-				return &page.Values[i], nil
+	var found *ServiceDesk
+	err := eachServiceDeskPage(ctx, c, "list service desks", "/servicedesk", func(desks []ServiceDesk) bool {
+		for i := range desks {
+			if desks[i].ProjectKey == projectKey {
+				found = &desks[i]
+				return true
 			}
 		}
-		// An empty page also ends the walk, so a server that never sets
-		// isLastPage cannot loop forever.
-		if page.IsLastPage || len(page.Values) == 0 {
-			return nil, nil
-		}
-		start += len(page.Values)
+		return false
+	})
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+		return nil, nil
 	}
+	return found, err
+}
+
+// RequestTypes implements Client.
+func (c *RESTClient) RequestTypes(ctx context.Context, serviceDeskID string) ([]RequestType, error) {
+	var all []RequestType
+	path := "/servicedesk/" + url.PathEscape(serviceDeskID) + "/requesttype"
+	err := eachServiceDeskPage(ctx, c, "list request types", path, func(page []RequestType) bool {
+		all = append(all, page...)
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	return all, nil
 }
