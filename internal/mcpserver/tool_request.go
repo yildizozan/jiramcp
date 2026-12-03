@@ -26,7 +26,8 @@ func createServiceRequestTool() mcp.Tool {
 				"Omit to raise it as yourself when the server runs with your own Jira token; required when it runs as a shared service account.")),
 		mcp.WithObject("fields",
 			mcp.Description(`Other form fields, keyed by field id from list_request_type_fields, with values in Jira's field input format: `+
-				`a select list {"id": "<allowed value>"}, a multi-select [{"id": "..."}], a date "YYYY-MM-DD", text as a string. `+
+				`a select list {"id": "<validValues[].value>"}, a multi-select [{"id": "..."}], a date "YYYY-MM-DD", text as a string. `+
+				`A choice's validValues[].value is its option id and goes in "id"; its label is display text only. `+
 				`Summary and description are parameters of their own.`)),
 	)
 }

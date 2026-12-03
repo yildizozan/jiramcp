@@ -100,7 +100,7 @@ func resolveRequestType(types []jira.RequestType, ref, project string) (*jira.Re
 
 func listRequestTypeFieldsTool() mcp.Tool {
 	return mcp.NewTool("list_request_type_fields",
-		mcp.WithDescription("List the fields of a Jira Service Management request type's form: id, name, whether it is required, its Jira type and, for choice fields, the allowed values. Also tells whether create_service_request may raise it on behalf of someone else here, which needs both this server's on-behalf rule and Jira's permission."),
+		mcp.WithDescription("List the fields of a Jira Service Management request type's form: id, name, whether it is required, its Jira type and, for choice fields, the allowed values (each value is the option id to send as {\"id\": value} in create_service_request; label is display text only). Also tells whether create_service_request may raise it on behalf of someone else here, which needs both this server's on-behalf rule and Jira's permission."),
 		mcp.WithString("project", mcp.Required(), mcp.Description("Project key of a service desk the caller may use.")),
 		mcp.WithString("request_type", mcp.Required(), mcp.Description("Request type id or exact name, from list_request_types.")),
 	)
