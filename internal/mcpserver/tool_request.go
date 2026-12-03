@@ -131,13 +131,22 @@ func fieldsArg(req mcp.CallToolRequest) (map[string]any, error) {
 	return fields, nil
 }
 
-// checkRequestFields holds the given field values to the request type's
-// form: every key must be a field of the form that this tool can set, and
-// every required field must be given. Jira still validates the values.
+// checkRequestFields holds the request to the request type's form: summary,
+// a given description and every key of fields must be fields of the form
+// that this tool can set, and every required field must be given. Jira still
+// validates the values.
 func checkRequestFields(form *jira.RequestTypeForm, requestType string, fields map[string]any, hasDescription bool) error {
 	byID := make(map[string]jira.RequestTypeField, len(form.Fields))
 	for _, f := range form.Fields {
 		byID[f.FieldID] = f
+	}
+	// A request type can hide summary or description; Jira then refuses a
+	// value for them, so say so here instead of relaying a bare 400.
+	if _, ok := byID["summary"]; !ok {
+		return fmt.Errorf("the %s form has no summary field, so this tool cannot raise it", requestType)
+	}
+	if _, ok := byID["description"]; hasDescription && !ok {
+		return fmt.Errorf("description: the %s form has no description field; leave it out", requestType)
 	}
 	var unknown []string
 	for id := range fields {

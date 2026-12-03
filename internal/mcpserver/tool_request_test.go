@@ -193,3 +193,41 @@ func TestCreateServiceRequest_AuditNamesTheCaller(t *testing.T) {
 		}
 	}
 }
+
+// A form that hides summary or description makes Jira refuse a value for
+// them; the tool says so before posting.
+func TestCreateServiceRequest_HiddenSummaryOrDescription(t *testing.T) {
+	for name, tc := range map[string]struct {
+		drop, desc, want string
+	}{
+		"description":         {drop: "description", desc: "x", want: "description: the Network Services form has no description field"},
+		"summary":             {drop: "summary", want: "the Network Services form has no summary field"},
+		"description omitted": {drop: "description"},
+	} {
+		f := requestFake()
+		var kept []jira.RequestTypeField
+		for _, fld := range f.form.Fields {
+			if fld.FieldID != tc.drop {
+				kept = append(kept, fld)
+			}
+		}
+		f.form.Fields = kept
+		args := requestArgs(nil)
+		if tc.desc != "" {
+			args["description"] = tc.desc
+		}
+		res, _ := newServer(f, testCfg()).handleCreateServiceRequest(asSelf(f), newReq(args))
+		if tc.want == "" {
+			if res.IsError {
+				t.Fatalf("%s: unexpected error: %s", name, resultText(res))
+			}
+			continue
+		}
+		if !res.IsError || !strings.Contains(resultText(res), tc.want) {
+			t.Fatalf("%s: got %s, want %q", name, resultText(res), tc.want)
+		}
+		if f.createdRequest != nil {
+			t.Fatalf("%s: nothing may be created", name)
+		}
+	}
+}
