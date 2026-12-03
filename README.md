@@ -26,6 +26,7 @@ as the service account.
 | Tool | Purpose |
 |---|---|
 | `create_jira_ticket` | Create a ticket for a `team` (or explicit `project`) with `reporter` set to a named person. |
+| `create_service_request` | Raise a request in a Jira Service Management project through a request type (`request_type` by id or name), as the customer portal does; the request type routes it to its team. Optional `on_behalf_of` and form `fields`. |
 | `get_jira_ticket` | Read an existing issue: summary, description (plain text), status, type, priority, people, labels, components, dates, parent. |
 | `update_jira_ticket` | Edit fields (summary, description, assignee, priority, labels, components, due date) on an existing issue; `clear` empties assignee, due date or description. A new description replaces the old one as plain text, so Cloud rich formatting is lost. |
 | `add_comment` | Add a comment to an existing issue. |
@@ -43,6 +44,16 @@ as the service account.
 email/name resolved to exactly one active user; optional when the server runs
 with your own token, where it defaults to you), `team` and/or `project`, `issue_type`, `description` (plain text → ADF), `assignee`,
 `priority`, `labels`, `components`, `due_date` (`YYYY-MM-DD`), `parent`.
+
+In a Service Management project the portal's request type decides the issue
+type, components and team. `create_jira_ticket` files a plain issue there with
+no request type, which may keep it out of the desk's queues and the
+requester's portal list; `create_service_request` raises it through the
+request type instead. That path takes only the form's fields: `labels`,
+`components`, `assignee`, `due_date`, `parent` and the issue type cannot be
+set, and team default labels do not apply. Raising a request for someone else
+needs the on-behalf right here and, in Jira, an account that may raise requests
+on behalf of others in that desk (`list_request_type_fields` reports both).
 
 ## Configuration (environment variables)
 
