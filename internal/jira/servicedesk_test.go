@@ -154,3 +154,33 @@ func TestRequestTypes_ErrorSurfaces(t *testing.T) {
 		t.Fatal("want an error for an unknown desk")
 	}
 }
+
+// Shape taken from a Data Center instance, trimmed to one field of each kind.
+func TestRequestTypeForm_PathAndDecoding(t *testing.T) {
+	var cap capture
+	srv := newServer(t, http.StatusOK, `{"canRaiseOnBehalfOf":true,"canAddRequestParticipants":true,
+		"requestTypeFields":[
+		{"fieldId":"customfield_32708","name":"Request Type","description":"","required":true,
+		 "jiraSchema":{"type":"option","custom":"com.atlassian.jira.plugin.system.customfieldtypes:select","customId":32708},
+		 "validValues":[{"value":"41613","label":"Network Access","children":[]}]},
+		{"fieldId":"summary","name":"Summary","required":true,"jiraSchema":{"type":"string","system":"summary"},"validValues":[]}]}`, &cap)
+
+	form, err := dcClient(srv.URL).RequestTypeForm(context.Background(), "32", "1195")
+	if err != nil {
+		t.Fatalf("RequestTypeForm: %v", err)
+	}
+	if cap.method != http.MethodGet || cap.path != "/rest/servicedeskapi/servicedesk/32/requesttype/1195/field" {
+		t.Fatalf("request = %s %s", cap.method, cap.path)
+	}
+	if !form.CanRaiseOnBehalfOf || len(form.Fields) != 2 {
+		t.Fatalf("form = %+v", form)
+	}
+	f := form.Fields[0]
+	if f.FieldID != "customfield_32708" || !f.Required || f.Schema.Type != "option" ||
+		len(f.ValidValues) != 1 || f.ValidValues[0].Value != "41613" || f.ValidValues[0].Label != "Network Access" {
+		t.Fatalf("select field = %+v", f)
+	}
+	if form.Fields[1].Schema.System != "summary" {
+		t.Fatalf("summary schema = %+v", form.Fields[1].Schema)
+	}
+}

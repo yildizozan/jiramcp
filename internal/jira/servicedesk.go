@@ -79,3 +79,18 @@ func (c *RESTClient) RequestTypes(ctx context.Context, serviceDeskID string) ([]
 	}
 	return all, nil
 }
+
+// RequestTypeForm implements Client. The answer is not paged.
+func (c *RESTClient) RequestTypeForm(ctx context.Context, serviceDeskID, requestTypeID string) (*RequestTypeForm, error) {
+	path := serviceDeskAPI + "/servicedesk/" + url.PathEscape(serviceDeskID) +
+		"/requesttype/" + url.PathEscape(requestTypeID) + "/field"
+	data, err := c.do(ctx, "get request type fields", http.MethodGet, path, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var form RequestTypeForm
+	if err := json.Unmarshal(data, &form); err != nil {
+		return nil, fmt.Errorf("decoding request type fields: %w", err)
+	}
+	return &form, nil
+}

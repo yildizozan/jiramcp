@@ -65,6 +65,11 @@ type fakeClient struct {
 	requestTypes    []jira.RequestType
 	requestTypesErr error
 	gotDeskID       string
+
+	form          *jira.RequestTypeForm
+	formErr       error
+	gotFormDeskID string
+	gotFormTypeID string
 }
 
 func (f *fakeClient) Myself(context.Context) (*jira.User, error) {
@@ -169,6 +174,10 @@ func (f *fakeClient) ServiceDeskFor(_ context.Context, projectKey string) (*jira
 func (f *fakeClient) RequestTypes(_ context.Context, serviceDeskID string) ([]jira.RequestType, error) {
 	f.gotDeskID = serviceDeskID
 	return f.requestTypes, f.requestTypesErr
+}
+func (f *fakeClient) RequestTypeForm(_ context.Context, serviceDeskID, requestTypeID string) (*jira.RequestTypeForm, error) {
+	f.gotFormDeskID, f.gotFormTypeID = serviceDeskID, requestTypeID
+	return f.form, f.formErr
 }
 func (f *fakeClient) BrowseURL(key string) string { return "https://jira.yildizozan.com/browse/" + key }
 

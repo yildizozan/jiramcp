@@ -204,6 +204,41 @@ type RequestType struct {
 	IssueTypeID string `json:"issueTypeId,omitempty"`
 }
 
+// FieldSchema is Jira's description of a field's type, e.g. type "option"
+// with custom "...:select" for a single select list.
+type FieldSchema struct {
+	Type   string `json:"type"`
+	Items  string `json:"items,omitempty"`
+	System string `json:"system,omitempty"`
+	Custom string `json:"custom,omitempty"`
+}
+
+// FieldValue is one allowed value of a field. Children are the second-level
+// values of a cascading select.
+type FieldValue struct {
+	Value    string       `json:"value"`
+	Label    string       `json:"label"`
+	Children []FieldValue `json:"children,omitempty"`
+}
+
+// RequestTypeField is one field on a request type's form.
+type RequestTypeField struct {
+	FieldID     string       `json:"fieldId"`
+	Name        string       `json:"name"`
+	Description string       `json:"description,omitempty"`
+	Required    bool         `json:"required"`
+	Schema      FieldSchema  `json:"jiraSchema"`
+	ValidValues []FieldValue `json:"validValues,omitempty"`
+}
+
+// RequestTypeForm is a request type's form as the caller sees it.
+// CanRaiseOnBehalfOf tells whether the caller may raise the request for
+// someone else, which needs the caller to be an agent on the desk.
+type RequestTypeForm struct {
+	CanRaiseOnBehalfOf bool               `json:"canRaiseOnBehalfOf"`
+	Fields             []RequestTypeField `json:"requestTypeFields"`
+}
+
 // Client is the subset of Jira used by the server.
 type Client interface {
 	// Myself returns the authenticated account; used as a credential check.
@@ -248,6 +283,8 @@ type Client interface {
 	// RequestTypes lists the request types of a service desk that the caller
 	// can see.
 	RequestTypes(ctx context.Context, serviceDeskID string) ([]RequestType, error)
+	// RequestTypeForm returns the fields of a request type's form.
+	RequestTypeForm(ctx context.Context, serviceDeskID, requestTypeID string) (*RequestTypeForm, error)
 	// BrowseURL returns the human-facing URL for an issue key.
 	BrowseURL(key string) string
 }
