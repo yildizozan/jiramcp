@@ -10,6 +10,8 @@ func TestLoad_CloudHappyPath(t *testing.T) {
 	t.Setenv("JIRA_AUTH_EMAIL", "svc@yildizozan.com")
 	t.Setenv("JIRA_API_TOKEN", "tok")
 	t.Setenv("MCP_AUTH_TOKEN", "secret")
+	// A PAT in the developer's shell would make Load infer the DC dialect.
+	t.Setenv("JIRA_PAT", "")
 	t.Setenv("JIRA_TEAM_MAPPING_YAML", `{"teams":{"Payments":{"projectKey":"PAY"}},"defaultTeam":"Payments"}`)
 
 	cfg, err := Load(TransportHTTP)
