@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"jiramcp/internal/access"
 	"jiramcp/internal/jira"
 )
 
@@ -175,5 +176,29 @@ func TestListRequestTypeFields_FormErrorSurfaces(t *testing.T) {
 		newReq(map[string]any{"project": "PAY", "request_type": "1"}))
 	if !res.IsError || !strings.Contains(resultText(res), "get request type fields failed") {
 		t.Fatalf("want the client error, got: %s", resultText(res))
+	}
+}
+
+// Jira's flag describes the service account in the shared-account modes; a
+// caller outside the on-behalf group must still be told no.
+func TestListRequestTypeFields_OnBehalfNeedsTheCallersRightToo(t *testing.T) {
+	f := &fakeClient{desks: payDesk(), requestTypes: []jira.RequestType{{ID: "1", Name: "x"}},
+		form: &jira.RequestTypeForm{CanRaiseOnBehalfOf: true}}
+	srv := newServer(f, testCfg())
+
+	for _, tc := range []struct {
+		onBehalf bool
+		want     bool
+	}{{onBehalf: false, want: false}, {onBehalf: true, want: true}} {
+		ctx := withPrincipal(context.Background(),
+			&principal{client: f, policy: access.Projects("PAY"), caller: "jane", onBehalf: tc.onBehalf})
+		res, _ := srv.handleListRequestTypeFields(ctx, newReq(map[string]any{"project": "PAY", "request_type": "1"}))
+		if res.IsError {
+			t.Fatalf("unexpected error: %s", resultText(res))
+		}
+		got := res.StructuredContent.(map[string]any)["canRaiseOnBehalfOf"]
+		if got != tc.want {
+			t.Fatalf("onBehalf=%v: canRaiseOnBehalfOf = %v, want %v", tc.onBehalf, got, tc.want)
+		}
 	}
 }

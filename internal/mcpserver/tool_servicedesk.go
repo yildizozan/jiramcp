@@ -100,7 +100,7 @@ func resolveRequestType(types []jira.RequestType, ref, project string) (*jira.Re
 
 func listRequestTypeFieldsTool() mcp.Tool {
 	return mcp.NewTool("list_request_type_fields",
-		mcp.WithDescription("List the fields of a Jira Service Management request type's form: id, name, whether it is required, its Jira type and, for choice fields, the allowed values. Also tells whether the caller may raise the request on behalf of someone else."),
+		mcp.WithDescription("List the fields of a Jira Service Management request type's form: id, name, whether it is required, its Jira type and, for choice fields, the allowed values. Also tells whether create_service_request may raise it on behalf of someone else here, which needs both this server's on-behalf rule and Jira's permission."),
 		mcp.WithString("project", mcp.Required(), mcp.Description("Project key of a service desk the caller may use.")),
 		mcp.WithString("request_type", mcp.Required(), mcp.Description("Request type id or exact name, from list_request_types.")),
 	)
@@ -119,7 +119,8 @@ func (s *Server) handleListRequestTypeFields(ctx context.Context, req mcp.CallTo
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	client := s.principal(ctx).client
+	p := s.principal(ctx)
+	client := p.client
 	// The request type must be one of this desk's, so a caller cannot read a
 	// form of a desk outside the policy by passing its request type id.
 	types, err := client.RequestTypes(ctx, desk.ID)
@@ -141,9 +142,11 @@ func (s *Server) handleListRequestTypeFields(ctx context.Context, req mcp.CallTo
 		}
 	}
 	return mcp.NewToolResultStructured(map[string]any{
-		"project":            desk.ProjectKey,
-		"requestType":        rt,
-		"canRaiseOnBehalfOf": form.CanRaiseOnBehalfOf,
+		"project":     desk.ProjectKey,
+		"requestType": rt,
+		// Jira answers for the account the client acts as, which in the
+		// shared-account modes is the service account, not the caller.
+		"canRaiseOnBehalfOf": form.CanRaiseOnBehalfOf && p.onBehalf,
 		"fields":             form.Fields,
 	}, fmt.Sprintf("%s in %s has %d field(s), %d required",
 		rt.Name, desk.ProjectKey, len(form.Fields), required)), nil
