@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 
 	"jiramcp/internal/access"
 	"jiramcp/internal/jira"
@@ -49,4 +50,27 @@ func (p *principal) auditCaller() string {
 		return "shared-token"
 	}
 	return p.caller
+}
+
+// fileAs decides whose name a new ticket or request is filed under: the
+// person ref names, or the caller when ref is empty. other reports whether
+// that is someone other than the caller, which only on-behalf callers may do.
+// param names the tool parameter ref came from, for the error messages.
+func (s *Server) fileAs(ctx context.Context, p *principal, param, ref string) (id string, other bool, err error) {
+	if ref == "" {
+		if p.self == "" {
+			return "", false, errors.New(param + " is required: this server files tickets as a shared service account, " +
+				"so it must be told on whose behalf")
+		}
+		return p.self, false, nil
+	}
+	id, err = resolveUserID(ctx, p.client, ref, s.dc())
+	if err != nil {
+		return "", false, errors.New(param + ": " + err.Error())
+	}
+	if id != p.self && !p.onBehalf {
+		return "", false, errors.New(param + ": you may only file tickets as yourself; " +
+			"filing on behalf of someone else needs the on-behalf group (OIDC_ON_BEHALF_GROUP)")
+	}
+	return id, id != p.self, nil
 }

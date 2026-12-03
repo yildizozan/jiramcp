@@ -55,8 +55,9 @@ func (s *Server) handleCreateTicket(ctx context.Context, req mcp.CallToolRequest
 	}
 	reporterRef := strings.TrimSpace(req.GetString("reporter", ""))
 	if reporterRef == "" && p.self == "" {
-		return mcp.NewToolResultError("reporter is required: this server files tickets as a shared service account, " +
-			"so it must be told on whose behalf"), nil
+		// Checked before any Jira call, so a missing reporter costs nothing.
+		_, _, err := s.fileAs(ctx, p, "reporter", "")
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 
 	// 1. Resolve the target project and pick up team defaults.
@@ -76,17 +77,9 @@ func (s *Server) handleCreateTicket(ctx context.Context, req mcp.CallToolRequest
 	// dialect-appropriate identifier (accountId on Cloud, username on DC).
 	// Filing as the caller needs no reporter field: Jira makes the creator the
 	// reporter, and the Modify Reporter permission is not involved.
-	reporterID := p.self
-	if reporterRef != "" {
-		reporterID, err = resolveUserID(ctx, p.client, reporterRef, s.dc())
-		if err != nil {
-			return mcp.NewToolResultError("reporter: " + err.Error()), nil
-		}
-	}
-	setReporter := reporterID != p.self
-	if setReporter && !p.onBehalf {
-		return mcp.NewToolResultError("reporter: you may only file tickets as yourself; " +
-			"filing on behalf of someone else needs the on-behalf group (OIDC_ON_BEHALF_GROUP)"), nil
+	reporterID, setReporter, err := s.fileAs(ctx, p, "reporter", reporterRef)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 	var assigneeID string
 	if ref := req.GetString("assignee", ""); ref != "" {
