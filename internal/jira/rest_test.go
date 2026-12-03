@@ -645,3 +645,77 @@ func TestSearchIssues_CloudUnsupported(t *testing.T) {
 		t.Fatal("must not call Jira on Cloud")
 	}
 }
+
+// createMetaServer answers each startAt with the matching page body and
+// records the offsets asked for.
+func createMetaServer(t *testing.T, path string, pages map[string]string) (*httptest.Server, *[]string) {
+	t.Helper()
+	var starts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		start := r.URL.Query().Get("startAt")
+		starts = append(starts, start)
+		body, ok := pages[start]
+		if !ok {
+			t.Errorf("unexpected startAt %q", start)
+			body = `{"total":0,"fields":[]}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &starts
+}
+
+// A form larger than one page must be read whole, or required fields past
+// the first page go unchecked.
+func TestCreateMeta_Cloud_ReadsEveryPage(t *testing.T) {
+	srv, starts := createMetaServer(t, "/rest/api/3/issue/createmeta/PAY/issuetypes/10001", map[string]string{
+		"0": `{"startAt":0,"maxResults":2,"total":3,"fields":[
+			{"fieldId":"summary","name":"Summary","required":true},
+			{"fieldId":"reporter","name":"Reporter","required":true}]}`,
+		"2": `{"startAt":2,"maxResults":2,"total":3,"fields":[
+			{"fieldId":"customfield_1","name":"Team","required":true}]}`,
+	})
+
+	meta, err := cloudClient(srv.URL).CreateMeta(context.Background(), "PAY", "10001")
+	if err != nil {
+		t.Fatalf("CreateMeta: %v", err)
+	}
+	if len(meta.Fields) != 3 || !meta.Fields["customfield_1"].Required {
+		t.Fatalf("fields = %+v", meta.Fields)
+	}
+	if got := strings.Join(*starts, ","); got != "0,2" {
+		t.Fatalf("startAt offsets = %s, want 0,2", got)
+	}
+}
+
+func TestIssueTypes_Cloud_ReadsEveryPageAndKeyName(t *testing.T) {
+	srv, starts := createMetaServer(t, "/rest/api/3/issue/createmeta/PAY/issuetypes", map[string]string{
+		"0": `{"startAt":0,"maxResults":1,"total":2,"issueTypes":[{"id":"1","name":"Task"}]}`,
+		"1": `{"startAt":1,"maxResults":1,"total":2,"values":[{"id":"2","name":"Bug"}]}`,
+	})
+
+	types, err := cloudClient(srv.URL).IssueTypes(context.Background(), "PAY")
+	if err != nil {
+		t.Fatalf("IssueTypes: %v", err)
+	}
+	if len(types) != 2 || types[1].Name != "Bug" || len(*starts) != 2 {
+		t.Fatalf("types = %+v, offsets = %v", types, *starts)
+	}
+}
+
+// Without a total there is no way to tell more pages exist; the answer is
+// taken as complete, as before paging was added.
+func TestCreateMeta_Cloud_NoTotalIsOnePage(t *testing.T) {
+	srv, starts := createMetaServer(t, "/rest/api/3/issue/createmeta/PAY/issuetypes/10001", map[string]string{
+		"0": `{"values":[{"fieldId":"summary","name":"Summary","required":true}]}`,
+	})
+
+	meta, err := cloudClient(srv.URL).CreateMeta(context.Background(), "PAY", "10001")
+	if err != nil || len(meta.Fields) != 1 || len(*starts) != 1 {
+		t.Fatalf("meta = %+v, err = %v, offsets = %v", meta, err, *starts)
+	}
+}

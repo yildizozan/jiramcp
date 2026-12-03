@@ -355,23 +355,57 @@ func (c *RESTClient) IssueTypes(ctx context.Context, projectKey string) ([]Issue
 		return proj.IssueTypes, nil
 	}
 
-	path := c.api("/issue/createmeta/" + url.PathEscape(projectKey) + "/issuetypes")
-	data, err := c.do(ctx, "list issue types", http.MethodGet, path, nil, nil)
-	if err != nil {
-		return nil, err
-	}
 	// Different Jira versions key the array as "issueTypes" or "values".
-	var page struct {
-		IssueTypes []IssueType `json:"issueTypes"`
-		Values     []IssueType `json:"values"`
+	path := c.api("/issue/createmeta/" + url.PathEscape(projectKey) + "/issuetypes")
+	return createMetaPages[IssueType](ctx, c, "list issue types", path, "issueTypes", "values")
+}
+
+// createMetaPageSize is the page size asked of the Cloud createmeta paths.
+const createMetaPageSize = 50
+
+// createMetaPages reads every page of a Cloud createmeta list. The paths are
+// paged by startAt/maxResults with a total; a large form spills past the
+// first page, and reading only that page would miss fields. Jira versions
+// name the array differently, so arrayKeys lists the names to try. A page
+// without a total is taken as the only one.
+func createMetaPages[T any](ctx context.Context, c *RESTClient, op, path string, arrayKeys ...string) ([]T, error) {
+	var all []T
+	for startAt := 0; ; {
+		q := url.Values{}
+		q.Set("startAt", strconv.Itoa(startAt))
+		q.Set("maxResults", strconv.Itoa(createMetaPageSize))
+		data, err := c.do(ctx, op, http.MethodGet, path, q, nil)
+		if err != nil {
+			return nil, err
+		}
+		var page map[string]json.RawMessage
+		if err := json.Unmarshal(data, &page); err != nil {
+			return nil, fmt.Errorf("%s: decoding response: %w", op, err)
+		}
+		var items []T
+		for _, key := range arrayKeys {
+			if raw, ok := page[key]; ok {
+				if err := json.Unmarshal(raw, &items); err != nil {
+					return nil, fmt.Errorf("%s: decoding %s: %w", op, key, err)
+				}
+				if len(items) > 0 {
+					break
+				}
+			}
+		}
+		all = append(all, items...)
+		var total int
+		raw, hasTotal := page["total"]
+		if hasTotal {
+			if err := json.Unmarshal(raw, &total); err != nil {
+				return nil, fmt.Errorf("%s: decoding total: %w", op, err)
+			}
+		}
+		if len(items) == 0 || !hasTotal || startAt+len(items) >= total {
+			return all, nil
+		}
+		startAt += len(items)
 	}
-	if err := json.Unmarshal(data, &page); err != nil {
-		return nil, fmt.Errorf("decoding issue types: %w", err)
-	}
-	if len(page.IssueTypes) > 0 {
-		return page.IssueTypes, nil
-	}
-	return page.Values, nil
 }
 
 // CreateMeta implements Client. The returned metadata is used for best-effort
@@ -390,20 +424,9 @@ func (c *RESTClient) CreateMeta(ctx context.Context, projectKey, issueTypeID str
 
 	path := c.api("/issue/createmeta/" + url.PathEscape(projectKey) +
 		"/issuetypes/" + url.PathEscape(issueTypeID))
-	data, err := c.do(ctx, "get create metadata", http.MethodGet, path, nil, nil)
+	fields, err := createMetaPages[FieldMeta](ctx, c, "get create metadata", path, "fields", "values")
 	if err != nil {
 		return nil, err
-	}
-	var page struct {
-		Fields []FieldMeta `json:"fields"`
-		Values []FieldMeta `json:"values"`
-	}
-	if err := json.Unmarshal(data, &page); err != nil {
-		return nil, fmt.Errorf("decoding create metadata: %w", err)
-	}
-	fields := page.Fields
-	if len(fields) == 0 {
-		fields = page.Values
 	}
 	meta := &CreateMeta{Fields: make(map[string]FieldMeta, len(fields))}
 	for _, f := range fields {
