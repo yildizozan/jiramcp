@@ -94,3 +94,51 @@ func (c *RESTClient) RequestTypeForm(ctx context.Context, serviceDeskID, request
 	}
 	return &form, nil
 }
+
+// CreateRequest implements Client. The body is the same on Cloud and Data
+// Center. Summary and description are set after the other fields, so a
+// field map cannot replace them.
+// See https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/#api-rest-servicedeskapi-request-post
+// and https://docs.atlassian.com/jira-servicedesk/REST/5.12.0/ (createCustomerRequest).
+func (c *RESTClient) CreateRequest(ctx context.Context, in CreateRequestInput) (*CreatedRequest, error) {
+	values := make(map[string]any, len(in.Fields)+2)
+	for k, v := range in.Fields {
+		values[k] = v
+	}
+	values["summary"] = in.Summary
+	if in.Description != "" {
+		values["description"] = in.Description
+	} else {
+		delete(values, "description")
+	}
+	body := map[string]any{
+		"serviceDeskId":      in.ServiceDeskID,
+		"requestTypeId":      in.RequestTypeID,
+		"requestFieldValues": values,
+	}
+	if in.OnBehalfOf != "" {
+		body["raiseOnBehalfOf"] = in.OnBehalfOf
+	}
+	data, err := c.do(ctx, "create request", http.MethodPost, serviceDeskAPI+"/request", nil, body)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		IssueID  string `json:"issueId"`
+		IssueKey string `json:"issueKey"`
+		Links    struct {
+			Web string `json:"web"`
+		} `json:"_links"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("decoding created request: %w", err)
+	}
+	if resp.IssueKey == "" {
+		return nil, fmt.Errorf("create request: Jira answered without an issue key")
+	}
+	url := resp.Links.Web
+	if url == "" {
+		url = c.browseURL(resp.IssueKey)
+	}
+	return &CreatedRequest{IssueID: resp.IssueID, IssueKey: resp.IssueKey, URL: url}, nil
+}

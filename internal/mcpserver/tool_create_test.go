@@ -70,6 +70,9 @@ type fakeClient struct {
 	formErr       error
 	gotFormDeskID string
 	gotFormTypeID string
+
+	createdRequest *jira.CreateRequestInput
+	requestErr     error
 }
 
 func (f *fakeClient) Myself(context.Context) (*jira.User, error) {
@@ -178,6 +181,14 @@ func (f *fakeClient) RequestTypes(_ context.Context, serviceDeskID string) ([]ji
 func (f *fakeClient) RequestTypeForm(_ context.Context, serviceDeskID, requestTypeID string) (*jira.RequestTypeForm, error) {
 	f.gotFormDeskID, f.gotFormTypeID = serviceDeskID, requestTypeID
 	return f.form, f.formErr
+}
+func (f *fakeClient) CreateRequest(_ context.Context, in jira.CreateRequestInput) (*jira.CreatedRequest, error) {
+	if f.requestErr != nil {
+		return nil, f.requestErr
+	}
+	f.createdRequest = &in
+	return &jira.CreatedRequest{IssueID: "1", IssueKey: "PAY-9",
+		URL: "https://jira.yildizozan.com/servicedesk/customer/portal/1/PAY-9"}, nil
 }
 func (f *fakeClient) BrowseURL(key string) string { return "https://jira.yildizozan.com/browse/" + key }
 

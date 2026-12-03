@@ -239,6 +239,30 @@ type RequestTypeForm struct {
 	Fields             []RequestTypeField `json:"requestTypeFields"`
 }
 
+// CreateRequestInput is the normalized input for raising a customer request
+// through a service desk. The desk applies the request type's own routing:
+// issue type, components and hidden fields come from its configuration.
+type CreateRequestInput struct {
+	ServiceDeskID string
+	RequestTypeID string
+	Summary       string
+	Description   string // plain text; empty to omit
+	// OnBehalfOf is the accountId (Cloud) or username (DC) of the person the
+	// request is raised for; empty raises it as the calling account.
+	OnBehalfOf string
+	// Fields are the other form fields, keyed by field id, with values in
+	// Jira's field input format (e.g. {"id": "10112"} for a select list).
+	Fields map[string]any
+}
+
+// CreatedRequest is the result of raising a customer request. URL is the
+// request's customer portal page when Jira reports one, else its issue page.
+type CreatedRequest struct {
+	IssueID  string `json:"issueId"`
+	IssueKey string `json:"issueKey"`
+	URL      string `json:"url"`
+}
+
 // Client is the subset of Jira used by the server.
 type Client interface {
 	// Myself returns the authenticated account; used as a credential check.
@@ -285,6 +309,8 @@ type Client interface {
 	RequestTypes(ctx context.Context, serviceDeskID string) ([]RequestType, error)
 	// RequestTypeForm returns the fields of a request type's form.
 	RequestTypeForm(ctx context.Context, serviceDeskID, requestTypeID string) (*RequestTypeForm, error)
+	// CreateRequest raises a customer request on a service desk.
+	CreateRequest(ctx context.Context, in CreateRequestInput) (*CreatedRequest, error)
 	// BrowseURL returns the human-facing URL for an issue key.
 	BrowseURL(key string) string
 }

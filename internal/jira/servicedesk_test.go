@@ -187,3 +187,94 @@ func TestRequestTypeForm_PathAndDecoding(t *testing.T) {
 		t.Fatalf("summary schema = %+v", form.Fields[1].Schema)
 	}
 }
+
+// Response shape from the Data Center REST reference example, trimmed.
+const createdRequestBody = `{"issueId":"107001","issueKey":"REQ-1","requestTypeId":"25","serviceDeskId":"10",
+	"currentStatus":{"status":"Waiting for Support"},
+	"_links":{"web":"https://jira.example.com/servicedesk/customer/portal/10/REQ-1",
+		"self":"https://jira.example.com/rest/servicedeskapi/request/107001"}}`
+
+func TestCreateRequest_PathBodyAndResult(t *testing.T) {
+	var cap capture
+	srv := newServer(t, http.StatusCreated, createdRequestBody, &cap)
+
+	out, err := dcClient(srv.URL).CreateRequest(context.Background(), CreateRequestInput{
+		ServiceDeskID: "10", RequestTypeID: "25", Summary: "Open port 443", Description: "line one\nline two",
+		OnBehalfOf: "jane", Fields: map[string]any{"customfield_32708": map[string]any{"id": "41613"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/rest/servicedeskapi/request" {
+		t.Fatalf("request = %s %s", cap.method, cap.path)
+	}
+	if cap.exp != "opt-in" {
+		t.Fatalf("X-ExperimentalApi = %q", cap.exp)
+	}
+	if cap.body["serviceDeskId"] != "10" || cap.body["requestTypeId"] != "25" || cap.body["raiseOnBehalfOf"] != "jane" {
+		t.Fatalf("body = %v", cap.body)
+	}
+	values := cap.body["requestFieldValues"].(map[string]any)
+	if values["summary"] != "Open port 443" || values["description"] != "line one\nline two" {
+		t.Fatalf("summary/description = %v", values)
+	}
+	if sel, _ := values["customfield_32708"].(map[string]any); sel["id"] != "41613" {
+		t.Fatalf("select value = %v", values["customfield_32708"])
+	}
+	if out.IssueKey != "REQ-1" || out.IssueID != "107001" ||
+		out.URL != "https://jira.example.com/servicedesk/customer/portal/10/REQ-1" {
+		t.Fatalf("result = %+v", out)
+	}
+}
+
+func TestCreateRequest_FieldsCannotReplaceSummaryOrDescription(t *testing.T) {
+	var cap capture
+	srv := newServer(t, http.StatusCreated, createdRequestBody, &cap)
+
+	_, err := cloudClient(srv.URL).CreateRequest(context.Background(), CreateRequestInput{
+		ServiceDeskID: "10", RequestTypeID: "25", Summary: "real",
+		Fields: map[string]any{"summary": "forged", "description": "forged"},
+	})
+	if err != nil {
+		t.Fatalf("CreateRequest: %v", err)
+	}
+	values := cap.body["requestFieldValues"].(map[string]any)
+	if values["summary"] != "real" {
+		t.Fatalf("summary = %v, want real", values["summary"])
+	}
+	if _, ok := values["description"]; ok {
+		t.Fatalf("an empty description must be omitted, got %v", values["description"])
+	}
+	if _, ok := cap.body["raiseOnBehalfOf"]; ok {
+		t.Fatal("raiseOnBehalfOf must be omitted when empty")
+	}
+}
+
+func TestCreateRequest_FallsBackToBrowseURL(t *testing.T) {
+	var cap capture
+	srv := newServer(t, http.StatusCreated, `{"issueId":"1","issueKey":"REQ-2"}`, &cap)
+
+	out, err := dcClient(srv.URL).CreateRequest(context.Background(), CreateRequestInput{ServiceDeskID: "10", RequestTypeID: "25", Summary: "s"})
+	if err != nil || out.URL != srv.URL+"/browse/REQ-2" {
+		t.Fatalf("out = %+v, err = %v", out, err)
+	}
+}
+
+func TestCreateRequest_ErrorsSurface(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		want   string
+	}{
+		"forbidden": {http.StatusForbidden,
+			`{"errorMessage":"no permission","i18nErrorMessage":{}}`, "HTTP 403"},
+		"no key": {http.StatusCreated, `{"issueId":"1"}`, "without an issue key"},
+	} {
+		var cap capture
+		srv := newServer(t, tc.status, tc.body, &cap)
+		_, err := dcClient(srv.URL).CreateRequest(context.Background(), CreateRequestInput{ServiceDeskID: "10", RequestTypeID: "25", Summary: "s"})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+}
