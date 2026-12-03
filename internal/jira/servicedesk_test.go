@@ -29,6 +29,9 @@ func pagedServer(t *testing.T, path string, pages ...string) (*httptest.Server, 
 		if got := r.Header.Get("Authorization"); got == "" {
 			t.Error("request sent without Authorization")
 		}
+		if got := r.Header.Get("X-ExperimentalApi"); got != "opt-in" {
+			t.Errorf("X-ExperimentalApi = %q, want opt-in", got)
+		}
 		starts = append(starts, r.URL.Query().Get("start"))
 		w.Header().Set("Content-Type", "application/json")
 		i := len(starts) - 1

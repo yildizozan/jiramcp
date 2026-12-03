@@ -18,6 +18,7 @@ type capture struct {
 	rawQ   string
 	auth   string
 	xsrf   string
+	exp    string
 	body   map[string]any
 }
 
@@ -29,6 +30,7 @@ func newServer(t *testing.T, status int, respBody string, cap *capture) *httptes
 		cap.rawQ = r.URL.RawQuery
 		cap.auth = r.Header.Get("Authorization")
 		cap.xsrf = r.Header.Get("X-Atlassian-Token")
+		cap.exp = r.Header.Get("X-ExperimentalApi")
 		if b, _ := io.ReadAll(r.Body); len(b) > 0 {
 			_ = json.Unmarshal(b, &cap.body)
 		}
@@ -67,6 +69,9 @@ func TestCreateIssue_DC_PathPayloadAndAuth(t *testing.T) {
 	}
 	if cap.auth != "Bearer pat-123" {
 		t.Fatalf("expected bearer auth, got %q", cap.auth)
+	}
+	if cap.exp != "" {
+		t.Fatalf("core API calls must not opt into experimental endpoints, got %q", cap.exp)
 	}
 	if cap.xsrf != "no-check" {
 		t.Fatalf("mutating DC request must send X-Atlassian-Token: no-check, got %q", cap.xsrf)

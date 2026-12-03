@@ -201,6 +201,12 @@ func (c *RESTClient) send(ctx context.Context, op, method, full string, payload 
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// Some Service Management versions refuse parts of servicedeskapi with
+	// 412 unless the caller opts into experimental endpoints; the header is
+	// harmless where it is not needed.
+	if strings.HasPrefix(full, c.baseURL+serviceDeskAPI+"/") {
+		req.Header.Set("X-ExperimentalApi", "opt-in")
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
