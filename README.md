@@ -43,7 +43,10 @@ as the service account.
 `create_jira_ticket` parameters: `summary` (required), `reporter` (user id, or
 email/name resolved to exactly one active user; optional when the server runs
 with your own token, where it defaults to you), `team` and/or `project`, `issue_type`, `description` (plain text → ADF), `assignee`,
-`priority`, `labels`, `components`, `due_date` (`YYYY-MM-DD`), `parent`.
+`priority`, `labels`, `components`, `due_date` (`YYYY-MM-DD`), `parent`,
+`custom_fields` (custom field values keyed by `customfield_<number>`, in Jira's
+field input format; keys the team mapping sets are refused, and on Cloud each
+field must be on the create screen).
 
 In a Service Management project the portal's request type decides the issue
 type, components and team. `create_jira_ticket` files a plain issue there with

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -34,6 +35,10 @@ func createTicketTool() mcp.Tool {
 		mcp.WithArray("components", mcp.WithStringItems(), mcp.Description("Optional component names (merged with team defaults).")),
 		mcp.WithString("due_date", mcp.Description("Optional due date, YYYY-MM-DD."), mcp.Pattern(`^\d{4}-\d{2}-\d{2}$`)),
 		mcp.WithString("parent", mcp.Description("Optional parent/epic key for sub-tasks or team-managed children. Must be in a mapped project.")),
+		mcp.WithObject("custom_fields",
+			mcp.Description(`Optional custom field values keyed by id (customfield_<number>), in Jira's field input format: `+
+				`a select list {"id": "10112"} or {"value": "<label>"}, a multi-select [{"id": "..."}], a date "YYYY-MM-DD", text as a string. `+
+				`Only custom fields; fields the team mapping already sets cannot be given. For a service desk request use create_service_request.`)),
 	)
 }
 
@@ -100,6 +105,11 @@ func (s *Server) handleCreateTicket(ctx context.Context, req mcp.CallToolRequest
 		}
 	}
 
+	extra, err := mergeCustomFields(teamCfg.Fields, req)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	// 4. Assemble the input, merging team defaults.
 	in := jira.CreateIssueInput{
 		ProjectKey:  projectKey,
@@ -112,7 +122,7 @@ func (s *Server) handleCreateTicket(ctx context.Context, req mcp.CallToolRequest
 		Components:  mergeUnique(teamCfg.Components, req.GetStringSlice("components", nil)),
 		DueDate:     req.GetString("due_date", ""),
 		ParentKey:   parentKey,
-		ExtraFields: teamCfg.Fields,
+		ExtraFields: extra,
 	}
 
 	if setReporter {
@@ -120,7 +130,7 @@ func (s *Server) handleCreateTicket(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	// 5. Validate against the create screen metadata (best effort).
-	if err := s.validateAgainstCreateMeta(ctx, in); err != nil {
+	if err := s.validateAgainstCreateMeta(ctx, in, customFieldIDs(req)); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
@@ -188,10 +198,11 @@ func (s *Server) resolveProject(policy access.Policy, team, project string) (str
 }
 
 // validateAgainstCreateMeta fetches the create screen metadata and enforces
-// two invariants: the reporter field must be settable (the core promise), and
-// all required fields must be provided. If metadata cannot be fetched the
+// three invariants: the reporter field must be settable (the core promise),
+// every caller custom field must be on the screen, and all required fields
+// must be provided. If metadata cannot be fetched the
 // check is skipped (best effort) and Jira's own validation applies on create.
-func (s *Server) validateAgainstCreateMeta(ctx context.Context, in jira.CreateIssueInput) error {
+func (s *Server) validateAgainstCreateMeta(ctx context.Context, in jira.CreateIssueInput, customIDs []string) error {
 	p := s.principal(ctx)
 	meta, err := p.client.CreateMeta(ctx, in.ProjectKey, in.IssueTypeID)
 	if err != nil {
@@ -204,6 +215,13 @@ func (s *Server) validateAgainstCreateMeta(ctx context.Context, in jira.CreateIs
 		return fmt.Errorf("the reporter field is not settable on the create screen for %s/%s; "+
 			"the service account likely lacks the 'Modify Reporter' permission, so the ticket "+
 			"cannot be filed on behalf of someone else", in.ProjectKey, in.IssueTypeID)
+	}
+
+	for _, id := range customIDs {
+		if !meta.Allowed(id) {
+			return fmt.Errorf("custom_fields: %s is not on the create screen for %s/%s",
+				id, in.ProjectKey, in.IssueTypeID)
+		}
 	}
 
 	// Jira fills the reporter with the creator when the field is not sent, so
@@ -275,4 +293,49 @@ func mergeUnique(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+// customFieldKey matches the only keys custom_fields accepts. Limiting it to
+// custom fields keeps a caller from setting project, reporter or any other
+// field the tool decides itself.
+var customFieldKey = regexp.MustCompile(`^customfield_\d+$`)
+
+// mergeCustomFields adds the caller's custom_fields to the team's fields. A
+// key the team already sets is refused: the mapping's value is a routing
+// decision the caller does not get to override, and silently dropping the
+// caller's value would hide the conflict.
+func mergeCustomFields(team map[string]any, req mcp.CallToolRequest) (map[string]any, error) {
+	raw, ok := req.GetArguments()["custom_fields"]
+	if !ok || raw == nil {
+		return team, nil
+	}
+	given, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("custom_fields must be an object keyed by field id")
+	}
+	merged := make(map[string]any, len(team)+len(given))
+	for k, v := range team {
+		merged[k] = v
+	}
+	for k, v := range given {
+		if !customFieldKey.MatchString(k) {
+			return nil, fmt.Errorf("custom_fields: %q is not a custom field id (customfield_<number>)", k)
+		}
+		if _, set := team[k]; set {
+			return nil, fmt.Errorf("custom_fields: %s is set by the team mapping and cannot be given", k)
+		}
+		merged[k] = v
+	}
+	return merged, nil
+}
+
+// customFieldIDs lists the keys of custom_fields, sorted for stable errors.
+func customFieldIDs(req mcp.CallToolRequest) []string {
+	given, _ := req.GetArguments()["custom_fields"].(map[string]any)
+	ids := make([]string, 0, len(given))
+	for k := range given {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	return ids
 }
