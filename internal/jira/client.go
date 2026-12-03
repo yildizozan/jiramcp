@@ -185,6 +185,15 @@ type Transition struct {
 	ToName string `json:"toStatus"` // name of the status this transition moves to
 }
 
+// ServiceDesk is the Jira Service Management desk behind a project. Its ID is
+// the desk's own id, which need not equal the customer portal's id.
+type ServiceDesk struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	ProjectKey  string `json:"projectKey"`
+	ProjectName string `json:"projectName"`
+}
+
 // Client is the subset of Jira used by the server.
 type Client interface {
 	// Myself returns the authenticated account; used as a credential check.
@@ -222,6 +231,10 @@ type Client interface {
 	Transitions(ctx context.Context, key string) ([]Transition, error)
 	// TransitionIssue applies a transition, optionally with a comment.
 	TransitionIssue(ctx context.Context, key, transitionID, comment string) error
+	// ServiceDeskFor returns the service desk of a project, or nil when the
+	// project is not a service desk or Jira Service Management is not
+	// installed.
+	ServiceDeskFor(ctx context.Context, projectKey string) (*ServiceDesk, error)
 	// BrowseURL returns the human-facing URL for an issue key.
 	BrowseURL(key string) string
 }

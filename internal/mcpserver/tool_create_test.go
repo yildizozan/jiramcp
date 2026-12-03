@@ -58,6 +58,9 @@ type fakeClient struct {
 	searchStartAt int
 	searchLimit   int
 	searchCalls   int
+
+	desks   map[string]*jira.ServiceDesk // project key -> desk; nil means no desks
+	deskErr error
 }
 
 func (f *fakeClient) Myself(context.Context) (*jira.User, error) {
@@ -152,6 +155,12 @@ func (f *fakeClient) SearchIssues(_ context.Context, jql string, startAt, limit 
 		return &jira.SearchPage{}, nil
 	}
 	return f.searchPage, nil
+}
+func (f *fakeClient) ServiceDeskFor(_ context.Context, projectKey string) (*jira.ServiceDesk, error) {
+	if f.deskErr != nil {
+		return nil, f.deskErr
+	}
+	return f.desks[projectKey], nil
 }
 func (f *fakeClient) BrowseURL(key string) string { return "https://jira.yildizozan.com/browse/" + key }
 
