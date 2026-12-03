@@ -10,5 +10,13 @@ teams:
     projectKey: DPS
     defaultIssueType: Task
     labels: [jiramcp]
+  # DeFacto Service Request (system team requests). Type and component match
+  # what the portal's "System Requests" form (portal 32, request type 920)
+  # creates, e.g. SR-536758. The portal request type itself is not set.
+  sr:
+    projectKey: SR
+    defaultIssueType: Centrally Managed System Services
+    components: [Central Systems]
+    labels: [jiramcp]
 
 defaultTeam: dosd
