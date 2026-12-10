@@ -186,9 +186,10 @@ func checkJQLStructure(jql string) error {
 		case escaped:
 			escaped = false
 		case quote != 0:
-			if r == '\\' {
+			switch r {
+			case '\\':
 				escaped = true
-			} else if r == quote {
+			case quote:
 				quote = 0
 			}
 		case r == '\\':
