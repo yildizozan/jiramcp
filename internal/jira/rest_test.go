@@ -583,11 +583,11 @@ func TestCallerClient_NoCredentialsThenPerCallerAuth(t *testing.T) {
 func TestSearchIssues_DC_RequestAndPaging(t *testing.T) {
 	var cap capture
 	srv := newServer(t, 200, `{"startAt":20,"maxResults":2,"total":30,"issues":[
-		{"key":"PAY-1","fields":{"summary":"one","status":{"name":"Open"},"issuetype":{"name":"Bug"},"priority":null,"assignee":{"displayName":"Jane"},"updated":"2026-11-01T10:00:00.000+0000"}},
+		{"key":"PAY-1","fields":{"summary":"one","status":{"name":"Open"},"issuetype":{"name":"Bug"},"priority":null,"assignee":{"displayName":"Jane"},"reporter":{"displayName":"Ali"},"components":[{"name":"Core"}],"created":"2026-10-01T09:00:00.000+0000","updated":"2026-11-01T10:00:00.000+0000"}},
 		{"key":"PAY-2","fields":{"summary":"two","status":{"name":"Done"},"issuetype":{"name":"Task"}}}]}`, &cap)
 	c := dcClient(srv.URL)
 
-	page, err := c.SearchIssues(context.Background(), `project in ("PAY") AND (status = Open)`, 20, 2)
+	page, err := c.SearchIssues(context.Background(), `project in ("PAY") AND (status = Open)`, 20, 2, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,22 +602,64 @@ func TestSearchIssues_DC_RequestAndPaging(t *testing.T) {
 	if cap.body["validateQuery"] != false {
 		t.Fatalf("validateQuery must be false, got %v", cap.body["validateQuery"])
 	}
-	if fields, _ := cap.body["fields"].([]any); len(fields) == 0 {
-		t.Fatalf("fields must be limited, got %v", cap.body["fields"])
+	fields := requestedFields(cap.body)
+	for _, f := range []string{"summary", "created", "reporter", "components"} {
+		if !fields[f] {
+			t.Fatalf("fields must include %q, got %v", f, cap.body["fields"])
+		}
+	}
+	// The description is costly per hit, so it is only asked for on request.
+	if fields["description"] {
+		t.Fatalf("fields must not include description by default, got %v", cap.body["fields"])
 	}
 	if len(page.Issues) != 2 || page.Issues[0].Assignee != "Jane" || page.Issues[0].Priority != "" ||
 		page.Issues[1].Status != "Done" || page.Issues[0].URL != srv.URL+"/browse/PAY-1" {
 		t.Fatalf("unexpected issues: %+v", page.Issues)
 	}
+	if is := page.Issues[0]; is.Reporter != "Ali" || is.Created != "2026-10-01T09:00:00.000+0000" ||
+		len(is.Components) != 1 || is.Components[0] != "Core" {
+		t.Fatalf("unexpected reporter, created or components: %+v", is)
+	}
 	if page.NextStartAt != 22 {
 		t.Fatalf("NextStartAt = %d, want 22", page.NextStartAt)
 	}
+	if page.Total != 30 {
+		t.Fatalf("Total = %d, want 30", page.Total)
+	}
+}
+
+func TestSearchIssues_DC_WithDescription(t *testing.T) {
+	var cap capture
+	srv := newServer(t, 200, `{"startAt":0,"total":1,"issues":[
+		{"key":"PAY-1","fields":{"summary":"one","description":"needs a user"}}]}`, &cap)
+	page, err := dcClient(srv.URL).SearchIssues(context.Background(), "x", 0, 20, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !requestedFields(cap.body)["description"] {
+		t.Fatalf("fields must include description when asked, got %v", cap.body["fields"])
+	}
+	if page.Issues[0].Description != "needs a user" {
+		t.Fatalf("Description = %q, want %q", page.Issues[0].Description, "needs a user")
+	}
+}
+
+// requestedFields returns the field names a search request body asked for.
+func requestedFields(body map[string]any) map[string]bool {
+	set := map[string]bool{}
+	list, _ := body["fields"].([]any)
+	for _, f := range list {
+		if name, ok := f.(string); ok {
+			set[name] = true
+		}
+	}
+	return set
 }
 
 func TestSearchIssues_DC_LastPage(t *testing.T) {
 	var cap capture
 	srv := newServer(t, 200, `{"startAt":0,"total":1,"issues":[{"key":"PAY-1","fields":{}}]}`, &cap)
-	page, err := dcClient(srv.URL).SearchIssues(context.Background(), "x", 0, 20)
+	page, err := dcClient(srv.URL).SearchIssues(context.Background(), "x", 0, 20, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +671,7 @@ func TestSearchIssues_DC_LastPage(t *testing.T) {
 func TestSearchIssues_DC_JQLErrorSurfaces(t *testing.T) {
 	var cap capture
 	srv := newServer(t, 400, `{"errorMessages":["Error in the JQL Query: Expecting ')' before the end of the query."],"errors":{}}`, &cap)
-	_, err := dcClient(srv.URL).SearchIssues(context.Background(), "status = (", 0, 20)
+	_, err := dcClient(srv.URL).SearchIssues(context.Background(), "status = (", 0, 20, false)
 	if err == nil || !strings.Contains(err.Error(), "Error in the JQL Query") {
 		t.Fatalf("expected the JQL error to be surfaced, got %v", err)
 	}
@@ -638,7 +680,7 @@ func TestSearchIssues_DC_JQLErrorSurfaces(t *testing.T) {
 func TestSearchIssues_CloudUnsupported(t *testing.T) {
 	var cap capture
 	srv := newServer(t, 200, `{}`, &cap)
-	if _, err := cloudClient(srv.URL).SearchIssues(context.Background(), "x", 0, 20); err == nil {
+	if _, err := cloudClient(srv.URL).SearchIssues(context.Background(), "x", 0, 20, false); err == nil {
 		t.Fatal("expected Cloud search to be refused")
 	}
 	if cap.path != "" {

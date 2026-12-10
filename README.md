@@ -33,7 +33,7 @@ as the service account.
 | `list_comments` | List the newest comments on an issue (oldest first), with the `id` needed to edit one. |
 | `update_comment` | Replace the body of an existing comment, by `comment_id`. |
 | `transition_jira_ticket` | List the available workflow transitions for an issue, or apply one (optionally with a comment). |
-| `search_jira_tickets` | Search issues with JQL (`jql`, optional `orderBy`, `limit` up to 50, `cursor` for the next page). Returns key, summary, status, type, priority, assignee and last update. Server/Data Center only; not offered on Cloud. |
+| `search_jira_tickets` | Search issues with JQL (`jql`, optional `orderBy`, `limit` up to 50, `cursor` for the next page). Returns key, summary, status, type, priority, assignee, reporter, components, created and last update, plus `total` (issues matched across all pages). `includeDescription` adds each description, cut to 1000 characters, so several issues can be read in one call (e.g. `key in (A-1, A-2)`). Server/Data Center only; not offered on Cloud. |
 | `search_users` | Resolve a name/email to the reporter/assignee id (accountId on Cloud, username on Server/DC). |
 | `list_projects` | List the projects the caller may use (see [Project access](#project-access)). |
 | `list_issue_types` | List issue types valid for an allowed project. |
@@ -290,7 +290,8 @@ runs **stateless**, so replicas and the HPA need no sticky sessions.
   backslash is allowed only inside a quoted string, so the parenthesis check
   never depends on how Jira reads an escape outside one. As a
   second check, every result outside an allowed project is dropped and
-  logged as a warning with the caller. Ordering goes in `orderBy`, because
+  logged as a warning with the caller; `total` is then left out, because
+  Jira's count would include the dropped issues. Ordering goes in `orderBy`, because
   `ORDER BY` cannot sit inside the parentheses. The search runs with Jira's
   query validation off, so a project, issue key or version that does not
   exist matches nothing instead of failing with "does not exist"; otherwise

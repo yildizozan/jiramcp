@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -571,8 +572,10 @@ func (c *RESTClient) GetIssue(ctx context.Context, key string) (*Issue, error) {
 }
 
 // searchFields is the field list SearchIssues requests: enough to pick an
-// issue from a result list, without the description, which is costly per hit.
-var searchFields = []string{"summary", "status", "issuetype", "priority", "assignee", "updated"}
+// issue from a result list. The description is costly per hit, so it is added
+// only when the caller asks for it.
+var searchFields = []string{"summary", "status", "issuetype", "priority", "assignee", "reporter",
+	"components", "created", "updated"}
 
 // SearchIssues implements Client. Only Server/Data Center is supported: Cloud
 // replaced /rest/api/3/search with an endpoint that pages differently, and
@@ -582,15 +585,19 @@ var searchFields = []string{"summary", "status", "issuetype", "priority", "assig
 // or version) matches nothing instead of failing with "does not exist". The
 // caller is scoped to some projects, and that error would tell them whether
 // a key exists in a project they may not use. Syntax errors still fail.
-func (c *RESTClient) SearchIssues(ctx context.Context, jql string, startAt, limit int) (*SearchPage, error) {
+func (c *RESTClient) SearchIssues(ctx context.Context, jql string, startAt, limit int, withDescription bool) (*SearchPage, error) {
 	if !c.dc {
 		return nil, errors.New("issue search is only supported on Jira Server/Data Center")
+	}
+	fields := searchFields
+	if withDescription {
+		fields = append(slices.Clone(searchFields), "description")
 	}
 	data, err := c.do(ctx, "search issues", http.MethodPost, c.api("/search"), nil, map[string]any{
 		"jql":           jql,
 		"startAt":       startAt,
 		"maxResults":    limit,
-		"fields":        searchFields,
+		"fields":        fields,
 		"validateQuery": false,
 	})
 	if err != nil {
@@ -604,7 +611,7 @@ func (c *RESTClient) SearchIssues(ctx context.Context, jql string, startAt, limi
 	if err := json.Unmarshal(data, &w); err != nil {
 		return nil, fmt.Errorf("decoding search results: %w", err)
 	}
-	page := &SearchPage{Issues: make([]Issue, 0, len(w.Issues))}
+	page := &SearchPage{Issues: make([]Issue, 0, len(w.Issues)), Total: w.Total}
 	for _, wi := range w.Issues {
 		page.Issues = append(page.Issues, c.toIssue(wi))
 	}

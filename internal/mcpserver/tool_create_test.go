@@ -57,6 +57,7 @@ type fakeClient struct {
 	searchJQL     string
 	searchStartAt int
 	searchLimit   int
+	searchDesc    bool
 	searchCalls   int
 
 	desks   map[string]*jira.ServiceDesk // project key -> desk; nil means no desks
@@ -157,9 +158,9 @@ func (f *fakeClient) TransitionIssue(_ context.Context, _, transitionID, _ strin
 	f.appliedID = transitionID
 	return nil
 }
-func (f *fakeClient) SearchIssues(_ context.Context, jql string, startAt, limit int) (*jira.SearchPage, error) {
+func (f *fakeClient) SearchIssues(_ context.Context, jql string, startAt, limit int, withDescription bool) (*jira.SearchPage, error) {
 	f.searchCalls++
-	f.searchJQL, f.searchStartAt, f.searchLimit = jql, startAt, limit
+	f.searchJQL, f.searchStartAt, f.searchLimit, f.searchDesc = jql, startAt, limit, withDescription
 	if f.searchErr != nil {
 		return nil, f.searchErr
 	}

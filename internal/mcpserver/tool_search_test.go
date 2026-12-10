@@ -218,3 +218,83 @@ func TestSearch_RegisteredOnlyForDataCenter(t *testing.T) {
 		t.Fatal("search_jira_tickets must be offered on Server/Data Center")
 	}
 }
+
+func TestSearch_HitCarriesCreatedReporterAndComponents(t *testing.T) {
+	f := &fakeClient{searchPage: &jira.SearchPage{Issues: []jira.Issue{{
+		Key: "PAY-1", Reporter: "Ali", Components: []string{"Core"},
+		Created: "2026-10-01T09:00:00.000+0000", Description: "not asked for",
+	}}}}
+	out, msg, isErr := searchResult(t, f, testCfg(), map[string]any{})
+	if isErr {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	if f.searchDesc {
+		t.Fatal("the description must not be requested by default")
+	}
+	hit := out["issues"].([]searchHit)[0]
+	if hit.Reporter != "Ali" || hit.Created != "2026-10-01T09:00:00.000+0000" ||
+		len(hit.Components) != 1 || hit.Components[0] != "Core" {
+		t.Fatalf("unexpected hit: %+v", hit)
+	}
+	if hit.Description != "" {
+		t.Fatalf("description must be left out unless asked for, got %q", hit.Description)
+	}
+}
+
+func TestSearch_IncludeDescription(t *testing.T) {
+	f := &fakeClient{searchPage: &jira.SearchPage{Issues: []jira.Issue{{Key: "PAY-1", Description: "needs a user"}}}}
+	out, msg, isErr := searchResult(t, f, testCfg(), map[string]any{"includeDescription": true})
+	if isErr {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	if !f.searchDesc {
+		t.Fatal("includeDescription must request the description from Jira")
+	}
+	hit := out["issues"].([]searchHit)[0]
+	if hit.Description != "needs a user" || hit.DescriptionTruncated {
+		t.Fatalf("unexpected description: %+v", hit)
+	}
+}
+
+// A long description is cut so one page of hits stays a bounded size; the
+// flag tells the caller to read the full text with get_jira_ticket.
+func TestSearch_LongDescriptionTruncated(t *testing.T) {
+	long := strings.Repeat("ş", maxSearchDescription+10)
+	f := &fakeClient{searchPage: &jira.SearchPage{Issues: []jira.Issue{{Key: "PAY-1", Description: long}}}}
+	out, msg, isErr := searchResult(t, f, testCfg(), map[string]any{"includeDescription": true})
+	if isErr {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	hit := out["issues"].([]searchHit)[0]
+	if !hit.DescriptionTruncated || hit.Description != strings.Repeat("ş", maxSearchDescription) {
+		t.Fatalf("expected the description cut to %d runes, got %d runes (truncated=%v)",
+			maxSearchDescription, len([]rune(hit.Description)), hit.DescriptionTruncated)
+	}
+}
+
+func TestSearch_ReturnsTotal(t *testing.T) {
+	f := &fakeClient{searchPage: &jira.SearchPage{Issues: []jira.Issue{{Key: "PAY-1"}}, NextStartAt: 1, Total: 107}}
+	out, msg, isErr := searchResult(t, f, testCfg(), map[string]any{"limit": 1})
+	if isErr {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	if out["total"] != 107 {
+		t.Fatalf("expected total 107, got %v", out["total"])
+	}
+	if !strings.Contains(msg, "of 107") {
+		t.Fatalf("expected the total in the message, got %q", msg)
+	}
+}
+
+// When Jira returned issues outside the caller's projects, its total counts
+// them too, so reporting it would reveal how many hidden issues match.
+func TestSearch_TotalOmittedWhenIssuesDropped(t *testing.T) {
+	f := &fakeClient{searchPage: &jira.SearchPage{Issues: []jira.Issue{{Key: "PAY-1"}, {Key: "HR-9"}}, Total: 2}}
+	out, msg, isErr := searchResult(t, f, testCfg(), map[string]any{})
+	if isErr {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	if _, ok := out["total"]; ok {
+		t.Fatalf("total must be left out when issues were dropped, got %v", out["total"])
+	}
+}
