@@ -16,7 +16,7 @@ func updateTicketTool() mcp.Tool {
 		mcp.WithDescription("Update fields on an existing Jira issue. Only the fields you pass are changed; labels/components replace the existing values (pass [] to remove all). "+
 			"Use `clear` to empty assignee, due_date or description. "+
 			"description REPLACES the whole description with plain text: on Jira Cloud any existing rich formatting (headings, tables, links, mentions) is lost."),
-		mcp.WithString("key", mcp.Required(), mcp.Description("Issue key, e.g. DOSD-1036.")),
+		mcp.WithString("key", mcp.Required(), mcp.Description("Issue key, e.g. PROJ-123.")),
 		mcp.WithString("summary", mcp.Description("New summary/title."), mcp.MaxLength(255)),
 		mcp.WithString("description", mcp.Description("New description (plain text; converted to ADF on Cloud)."), mcp.MaxLength(32000)),
 		mcp.WithString("assignee", mcp.Description("New assignee: accountId/username or an email/name resolved to one active user.")),
@@ -129,7 +129,7 @@ func (s *Server) handleUpdateTicket(ctx context.Context, req mcp.CallToolRequest
 func transitionTool() mcp.Tool {
 	return mcp.NewTool("transition_jira_ticket",
 		mcp.WithDescription("Move an issue through its workflow. Omit `to` to list the transitions currently available; pass `to` (a transition name or target status) to apply one."),
-		mcp.WithString("key", mcp.Required(), mcp.Description("Issue key, e.g. DOSD-1036.")),
+		mcp.WithString("key", mcp.Required(), mcp.Description("Issue key, e.g. PROJ-123.")),
 		mcp.WithString("to", mcp.Description("Transition name (e.g. \"Start Progress\") or target status (e.g. \"In Progress\"). Omit to just list available transitions.")),
 		mcp.WithString("comment", mcp.Description("Optional comment to add as part of the transition.")),
 	)

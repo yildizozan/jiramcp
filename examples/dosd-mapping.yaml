@@ -10,13 +10,14 @@ teams:
     projectKey: DPS
     defaultIssueType: Task
     labels: [jiramcp]
-  # DeFacto Service Request (system team requests). Type and component match
-  # what the portal's "System Requests" form (portal 32, request type 920)
-  # creates, e.g. SR-536758. The portal request type itself is not set.
+  # A Service Management project whose portal form files a custom issue type
+  # with a fixed component. Set the same type and component here so a plain
+  # create matches what the portal form would create. The portal request type
+  # itself is not set; use create_service_request for that.
   sr:
     projectKey: SR
-    defaultIssueType: Centrally Managed System Services
-    components: [Central Systems]
+    defaultIssueType: System Request
+    components: [Platform]
     labels: [jiramcp]
 
 defaultTeam: dosd

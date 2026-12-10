@@ -9,7 +9,7 @@ import (
 )
 
 // projectKeyFromIssueKey extracts the project portion of a Jira issue key
-// ("DOSD-1036" -> "DOSD"). Issue keys are PROJECT-NUMBER, so the project is
+// ("PROJ-123" -> "PROJ"). Issue keys are PROJECT-NUMBER, so the project is
 // everything before the final '-'. Returns "" for a malformed key.
 func projectKeyFromIssueKey(issueKey string) string {
 	issueKey = strings.TrimSpace(issueKey)
@@ -50,7 +50,7 @@ func (s *Server) requireAllowedIssue(ctx context.Context, issueKey string) (stri
 func checkAllowedKey(policy access.Policy, issueKey string) error {
 	proj := projectKeyFromIssueKey(issueKey)
 	if proj == "" {
-		return fmt.Errorf("invalid issue key %q; expected the form PROJECT-NUMBER (e.g. DOSD-1036)", issueKey)
+		return fmt.Errorf("invalid issue key %q; expected the form PROJECT-NUMBER (e.g. PROJ-123)", issueKey)
 	}
 	if !policy.Allowed(proj) {
 		return fmt.Errorf("issue %s is in project %q, which %s", issueKey, proj, notAllowed(policy))

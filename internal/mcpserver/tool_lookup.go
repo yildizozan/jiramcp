@@ -14,7 +14,7 @@ import (
 func getTicketTool() mcp.Tool {
 	return mcp.NewTool("get_jira_ticket",
 		mcp.WithDescription("Read an existing Jira issue: summary, description (plain text), status, type, priority, assignee, reporter, labels, components, due date, parent and timestamps. Use list_comments for its comments."),
-		mcp.WithString("key", mcp.Required(), mcp.Description("Issue key, e.g. DOSD-1036.")),
+		mcp.WithString("key", mcp.Required(), mcp.Description("Issue key, e.g. PROJ-123.")),
 	)
 }
 
